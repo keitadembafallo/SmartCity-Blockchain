@@ -1,0 +1,869 @@
+
+=================== frontend/src/contracts/config.ts ===================
+export const CONTRACT_ADDRESS = "0x5FbDB2315678afecb367f032d93F642f64180aa3";
+
+export const NETWORK_CONFIG = {
+  chainId: "0x7a69",
+  chainName: "Hardhat Local",
+  nativeCurrency: {
+    name: "Ether",
+    symbol: "ETH",
+    decimals: 18,
+  },
+  rpcUrls: ["http://127.0.0.1:8545"],
+};
+
+export const LOCAL_CHAIN_ID = 31337;
+
+=================== frontend/src/services/blockchain.ts ===================
+import { BrowserProvider, Contract } from "ethers";
+import UrbanIssueRegistryArtifact from "../contracts/UrbanIssueRegistry.json";
+import { CONTRACT_ADDRESS, LOCAL_CHAIN_ID } from "../contracts/config";
+
+const STATUSES = [
+  "Signalé",
+  "Affecté",
+  "En cours",
+  "Résolu",
+  "Clôturé",
+];
+
+export async function connectWallet() {
+  const ethereum = (window as Window & { ethereum?: any }).ethereum;
+
+  if (!ethereum) {
+    throw new Error("MetaMask n'est pas installé.");
+  }
+
+  const provider = new BrowserProvider(ethereum);
+
+  await provider.send("eth_requestAccounts", []);
+
+  const network = await provider.getNetwork();
+
+  if (Number(network.chainId) !== LOCAL_CHAIN_ID) {
+    throw new Error(
+      "Veuillez sélectionner le réseau Hardhat Local (Chain ID : 31337) dans MetaMask."
+    );
+  }
+
+  const signer = await provider.getSigner();
+  const address = await signer.getAddress();
+
+  return { provider, signer, address };
+}
+
+export async function getUrbanIssueRegistry() {
+  const { signer } = await connectWallet();
+
+  return new Contract(
+    CONTRACT_ADDRESS,
+    UrbanIssueRegistryArtifact.abi,
+    signer
+  );
+}
+
+export async function getAllIssues() {
+  const contract = await getUrbanIssueRegistry();
+
+  const count = Number(await contract.getIssueCount());
+  const issues = [];
+
+  for (let i = 0; i < count; i++) {
+    const issueId = await contract.getIssueIdAt(i);
+    const issue = await contract.getIssue(issueId);
+
+    const statusNumber = Number(issue.status);
+
+    issues.push({
+      issueId: issue.issueId,
+      issueType: issue.issueType,
+      location: issue.location,
+      description: issue.description,
+      reportDate: issue.reportDate,
+      priority: issue.priority,
+      reportedBy: issue.reportedBy,
+      assignedTo: issue.assignedTo,
+      status: STATUSES[statusNumber] ?? "Inconnu",
+      statusNumber,
+      creator: issue.creator,
+    });
+  }
+
+  return issues;
+}
+
+export async function getIssueHistory(issueId: string) {
+  const contract = await getUrbanIssueRegistry();
+  const history = await contract.getHistory(issueId);
+
+  return history.map((entry: any) => {
+    const statusNumber = Number(entry.status);
+
+    return {
+      action: entry.action,
+      comment: entry.comment,
+      assignedTeam: entry.assignedTeam,
+      status: STATUSES[statusNumber] ?? "Inconnu",
+      timestamp: new Date(Number(entry.timestamp) * 1000),
+      actor: entry.actor,
+    };
+  });
+}
+
+export async function createIssue(data: {
+  issueId: string;
+  issueType: string;
+  location: string;
+  description: string;
+  reportDate: string;
+  priority: string;
+  reportedBy: string;
+}) {
+  const contract = await getUrbanIssueRegistry();
+
+  const transaction = await contract.createIssue(
+    data.issueId,
+    data.issueType,
+    data.location,
+    data.description,
+    data.reportDate,
+    data.priority,
+    data.reportedBy
+  );
+
+  await transaction.wait();
+
+  return transaction;
+}
+
+=================== frontend/src/App.tsx ===================
+import { useState, type FormEvent } from "react";
+import {
+  Activity,
+  AlertTriangle,
+  ArrowUpRight,
+  Bell,
+  Building2,
+  CheckCircle2,
+  ChevronDown,
+  ClipboardList,
+  Clock3,
+  LayoutDashboard,
+  MapPin,
+  Menu,
+  Plus,
+  Settings,
+  ShieldCheck,
+  Users,
+  Wallet,
+  X,
+} from "lucide-react";
+import { connectWallet, getAllIssues, createIssue } from "./services/blockchain";
+import "./App.css";
+
+type Issue = {
+  issueId: string;
+  issueType: string;
+  location: string;
+  description: string;
+  reportDate: string;
+  priority: string;
+  reportedBy: string;
+  assignedTo: string;
+  status: string;
+  statusNumber: number;
+  creator: string;
+};
+
+function App() {
+  const [account, setAccount] = useState("");
+  const [connecting, setConnecting] = useState(false);
+  const [walletError, setWalletError] = useState("");
+  const [activePage, setActivePage] = useState("Tableau de bord");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [issues, setIssues] = useState<Issue[]>([]);
+  const [loadingIssues, setLoadingIssues] = useState(false);
+  const [dataError, setDataError] = useState("");
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [creatingIssue, setCreatingIssue] = useState(false);
+  const [createError, setCreateError] = useState("");
+  const [createSuccess, setCreateSuccess] = useState("");
+
+  const [newIssue, setNewIssue] = useState({
+    issueType: "Voirie",
+    location: "",
+    description: "",
+    reportDate: new Date().toISOString().slice(0, 10),
+    priority: "Moyenne",
+    reportedBy: "Utilisateur de démonstration",
+  });
+
+  async function handleCreateIssue(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    try {
+      setCreatingIssue(true);
+      setCreateError("");
+      setCreateSuccess("");
+
+      const issueId = `CITY-${new Date().getFullYear()}-${Date.now()}`;
+
+      await createIssue({
+        issueId,
+        ...newIssue,
+      });
+
+      setCreateSuccess(`Le signalement ${issueId} a été enregistré sur la blockchain.`);
+
+      setNewIssue({
+        issueType: "Voirie",
+        location: "",
+        description: "",
+        reportDate: new Date().toISOString().slice(0, 10),
+        priority: "Moyenne",
+        reportedBy: "Utilisateur de démonstration",
+      });
+
+      setShowCreateForm(false);
+      await refreshIssues();
+    } catch (error) {
+      setCreateError(
+        error instanceof Error
+          ? error.message
+          : "Impossible d'enregistrer le signalement."
+      );
+    } finally {
+      setCreatingIssue(false);
+    }
+  }
+
+  async function refreshIssues() {
+    try {
+      setLoadingIssues(true);
+      setDataError("");
+
+      const data = await getAllIssues();
+      setIssues(data as Issue[]);
+    } catch (error) {
+      setDataError(
+        error instanceof Error
+          ? error.message
+          : "Impossible de récupérer les signalements."
+      );
+    } finally {
+      setLoadingIssues(false);
+    }
+  }
+
+  const totalIssues = issues.length;
+  const pendingIssues = issues.filter(
+    (issue) => issue.statusNumber <= 1
+  ).length;
+  const inProgressIssues = issues.filter(
+    (issue) => issue.statusNumber === 2
+  ).length;
+  const resolvedIssues = issues.filter(
+    (issue) => issue.statusNumber >= 3
+  ).length;
+
+  const resolvedPercentage = totalIssues
+    ? (resolvedIssues / totalIssues) * 100
+    : 0;
+  const progressPercentage = totalIssues
+    ? (inProgressIssues / totalIssues) * 100
+    : 0;
+  const pendingPercentage = totalIssues
+    ? (pendingIssues / totalIssues) * 100
+    : 0;
+
+  async function handleConnectWallet() {
+    try {
+      setConnecting(true);
+      setWalletError("");
+
+      const { address } = await connectWallet();
+      setAccount(address);
+      await refreshIssues();
+    } catch (error) {
+      setWalletError(
+        error instanceof Error
+          ? error.message
+          : "Impossible de connecter le portefeuille."
+      );
+    } finally {
+      setConnecting(false);
+    }
+  }
+
+  const navigation = [
+    { label: "Tableau de bord", icon: LayoutDashboard },
+    { label: "Signalements", icon: ClipboardList },
+    { label: "Équipes d'intervention", icon: Users },
+    { label: "Carte urbaine", icon: MapPin },
+  ];
+
+  return (
+    <div className="app-shell">
+      <aside className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`}>
+        <div className="brand">
+          <div className="brand-icon">
+            <Building2 size={23} />
+          </div>
+          <div>
+            <h2>UrbanChain</h2>
+            <span>SMART CITY PLATFORM</span>
+          </div>
+          <button
+            className="mobile-close"
+            onClick={() => setSidebarOpen(false)}
+            aria-label="Fermer le menu"
+          >
+            <X size={20} />
+          </button>
+        </div>
+
+        <div className="municipality-card">
+          <div className="municipality-icon">
+            <Building2 size={18} />
+          </div>
+          <div>
+            <strong>Administration</strong>
+            <span>Gestion municipale</span>
+          </div>
+          <ChevronDown size={16} />
+        </div>
+
+        <p className="nav-heading">MENU PRINCIPAL</p>
+        <nav className="navigation">
+          {navigation.map(({ label, icon: Icon }) => (
+            <button
+              key={label}
+              className={`nav-item ${activePage === label ? "active" : ""}`}
+              onClick={() => {
+                setActivePage(label);
+                setSidebarOpen(false);
+              }}
+            >
+              <Icon size={19} />
+              <span>{label}</span>
+              {label === "Signalements" && (
+                <span className="nav-count">12</span>
+              )}
+            </button>
+          ))}
+        </nav>
+
+        <p className="nav-heading tools-heading">CONFIGURATION</p>
+        <nav className="navigation">
+          <button
+            className={`nav-item ${activePage === "Paramètres" ? "active" : ""}`}
+            onClick={() => setActivePage("Paramètres")}
+          >
+            <Settings size={19} />
+            <span>Paramètres</span>
+          </button>
+        </nav>
+
+        <div className="sidebar-bottom">
+          <div className="blockchain-status">
+            <span className="status-dot" />
+            <div>
+              <strong>Réseau Blockchain</strong>
+              <span>Hardhat Local · Chain 31337</span>
+            </div>
+          </div>
+          <div className="sidebar-footer">
+            <ShieldCheck size={16} />
+            <span>Données sécurisées par Blockchain</span>
+          </div>
+        </div>
+      </aside>
+
+      {sidebarOpen && (
+        <button
+          className="sidebar-overlay"
+          onClick={() => setSidebarOpen(false)}
+          aria-label="Fermer le menu"
+        />
+      )}
+
+      <main className="main-content">
+        <header className="topbar">
+          <div className="topbar-left">
+            <button
+              className="mobile-menu"
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Ouvrir le menu"
+            >
+              <Menu size={22} />
+            </button>
+            <div>
+              <span className="breadcrumb">Administration /</span>
+              <strong>{activePage}</strong>
+            </div>
+          </div>
+
+          <div className="topbar-actions">
+            <button className="icon-button notification-button" aria-label="Notifications">
+              <Bell size={19} />
+              <span />
+            </button>
+
+            <div className="topbar-divider" />
+
+            <button
+              className={`wallet-button ${account ? "wallet-connected" : ""}`}
+              onClick={handleConnectWallet}
+              disabled={connecting}
+            >
+              <Wallet size={17} />
+              <span>
+                {connecting
+                  ? "Connexion..."
+                  : account
+                    ? `${account.slice(0, 6)}...${account.slice(-4)}`
+                    : "Connecter MetaMask"}
+              </span>
+            </button>
+          </div>
+        </header>
+
+        <div className="page-content">
+          <section className="welcome-section">
+            <div>
+              <div className="date-label">
+                <span className="date-dot" />
+                DIMANCHE 22 NOVEMBRE 2026
+              </div>
+              <h1>Tableau de bord</h1>
+              <p>
+                Bienvenue sur votre espace de gestion des services urbains.
+              </p>
+            </div>
+            <button className="primary-button" onClick={() => { setCreateError(""); setCreateSuccess(""); setShowCreateForm(true); }}>
+              <Plus size={18} />
+              Nouveau signalement
+            </button>
+          </section>
+
+          {dataError && (
+            <div className="wallet-error">
+              <AlertTriangle size={17} />
+              <span>{dataError}</span>
+              <button onClick={() => setDataError("")} aria-label="Fermer">
+                <X size={16} />
+              </button>
+            </div>
+          )}
+
+          {createSuccess && (
+            <div className="wallet-success">
+              <CheckCircle2 size={17} />
+              <span>{createSuccess}</span>
+              <button onClick={() => setCreateSuccess("")} aria-label="Fermer">
+                <X size={16} />
+              </button>
+            </div>
+          )}
+
+          {walletError && (
+            <div className="wallet-error">
+              <AlertTriangle size={17} />
+              <span>{walletError}</span>
+              <button onClick={() => setWalletError("")} aria-label="Fermer">
+                <X size={16} />
+              </button>
+            </div>
+          )}
+
+          <section className="stats-grid">
+            <article className="stat-card">
+              <div className="stat-top">
+                <span className="stat-label">Total des signalements</span>
+                <div className="stat-icon blue">
+                  <ClipboardList size={20} />
+                </div>
+              </div>
+              <div className="stat-value">{totalIssues}</div>
+              <div className="stat-bottom"><span className="stat-neutral">Données blockchain</span></div>
+            </article>
+
+            <article className="stat-card">
+              <div className="stat-top">
+                <span className="stat-label">En attente</span>
+                <div className="stat-icon orange">
+                  <Clock3 size={20} />
+                </div>
+              </div>
+              <div className="stat-value">{pendingIssues}</div>
+              <div className="stat-bottom"><span className="stat-neutral">Données blockchain</span></div>
+            </article>
+
+            <article className="stat-card">
+              <div className="stat-top">
+                <span className="stat-label">En cours</span>
+                <div className="stat-icon purple">
+                  <Activity size={20} />
+                </div>
+              </div>
+              <div className="stat-value">{inProgressIssues}</div>
+              <div className="stat-bottom"><span className="stat-neutral">Données blockchain</span></div>
+            </article>
+
+            <article className="stat-card">
+              <div className="stat-top">
+                <span className="stat-label">Signalements résolus</span>
+                <div className="stat-icon green">
+                  <CheckCircle2 size={20} />
+                </div>
+              </div>
+              <div className="stat-value">{resolvedIssues}</div>
+              <div className="stat-bottom"><span className="stat-neutral">Données blockchain</span></div>
+            </article>
+          </section>
+
+          <section className="content-grid">
+            <article className="panel recent-panel">
+              <div className="panel-header">
+                <div>
+                  <h3>Signalements récents</h3>
+                  <p>Signalements enregistrés sur la blockchain</p>
+                </div>
+                <button
+                  className="text-button"
+                  onClick={() => setActivePage("Signalements")}
+                >
+                  Voir tout
+                  <ArrowUpRight size={16} />
+                </button>
+              </div>
+
+              <button
+                className="text-button"
+                onClick={refreshIssues}
+                disabled={loadingIssues}
+              >
+                {loadingIssues ? "Actualisation..." : "Actualiser"}
+              </button>
+              <div className="table-wrapper">
+                <table className="issues-table">
+                  <thead>
+                    <tr>
+                      <th>IDENTIFIANT</th>
+                      <th>CATÉGORIE</th>
+                      <th>LOCALISATION</th>
+                      <th>PRIORITÉ</th>
+                      <th>STATUT</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {issues.map((issue) => (
+                      <tr key={issue.issueId}>
+                        <td className="issue-id">{issue.issueId}</td>
+                        <td>{issue.issueType}</td>
+                        <td>
+                          <span className="location-cell">
+                            <MapPin size={14} />
+                            {issue.location}
+                          </span>
+                        </td>
+                        <td>
+                          <span className={`priority priority-${issue.priority.toLowerCase()}`}>
+                            {issue.priority}
+                          </span>
+                        </td>
+                        <td>
+                          <span className={`issue-status status-${issue.status.toLowerCase().replaceAll(" ", "-")}`}>
+                            <span />
+                            {issue.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                    {!loadingIssues && issues.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="empty-state">
+                          Aucun signalement enregistré sur la blockchain.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </article>
+
+            <article className="panel overview-panel">
+              <div className="panel-header">
+                <div>
+                  <h3>Vue d'ensemble</h3>
+                  <p>Répartition des signalements</p>
+                </div>
+              </div>
+
+              <div className="overview-chart">
+                <div
+                  className="donut-chart"
+                  style={{
+                    background: `conic-gradient(
+                      #16a34a 0% ${resolvedPercentage}%,
+                      #8b5cf6 ${resolvedPercentage}% ${resolvedPercentage + progressPercentage}%,
+                      #f59e0b ${resolvedPercentage + progressPercentage}% 100%
+                    )`,
+                  }}
+                >
+                  <div className="donut-center">
+                    <strong>{totalIssues}</strong>
+                    <span>Total</span>
+                  </div>
+                </div>
+                <div className="chart-legend">
+                  <div><span className="legend-color resolved" />Résolus <strong>{resolvedPercentage.toFixed(1)} %</strong></div>
+                  <div><span className="legend-color progress" />En cours <strong>{progressPercentage.toFixed(1)} %</strong></div>
+                  <div><span className="legend-color pending" />En attente <strong>{pendingPercentage.toFixed(1)} %</strong></div>
+                </div>
+              </div>
+
+              <div className="overview-note">
+                <Activity size={17} />
+                <span>Répartition calculée à partir des données de la blockchain.</span>
+              </div>
+            </article>
+          </section>
+
+          <section className="bottom-grid">
+            <article className="panel activity-panel">
+              <div className="panel-header">
+                <div>
+                  <h3>Activité récente</h3>
+                  <p>Dernières opérations enregistrées</p>
+                </div>
+              </div>
+              <div className="activity-list">
+                <div className="activity-item">
+                  <div className="activity-icon green"><CheckCircle2 size={17} /></div>
+                  <div>
+                    <strong>Signalement résolu</strong>
+                    <p>CITY-2026-003 · Collecte des déchets</p>
+                  </div>
+                  <time>Il y a 25 min</time>
+                </div>
+                <div className="activity-item">
+                  <div className="activity-icon blue"><Users size={17} /></div>
+                  <div>
+                    <strong>Équipe assignée</strong>
+                    <p>CITY-2026-002 · Équipe Voirie</p>
+                  </div>
+                  <time>Il y a 1 h</time>
+                </div>
+                <div className="activity-item">
+                  <div className="activity-icon orange"><Plus size={17} /></div>
+                  <div>
+                    <strong>Nouveau signalement</strong>
+                    <p>CITY-2026-004 · Réseau d'eau</p>
+                  </div>
+                  <time>Il y a 2 h</time>
+                </div>
+              </div>
+            </article>
+
+            <article className="blockchain-panel">
+              <div className="blockchain-panel-icon">
+                <ShieldCheck size={23} />
+              </div>
+              <span className="blockchain-eyebrow">TRANSPARENCE & SÉCURITÉ</span>
+              <h3>Vos opérations sont traçables.</h3>
+              <p>
+                Chaque signalement et chaque changement de statut sont
+                enregistrés dans l'historique de la blockchain.
+              </p>
+              <div className="blockchain-tag">
+                <span className="status-dot" />
+                Réseau local opérationnel
+              </div>
+            </article>
+          </section>
+
+          {showCreateForm && (
+            <div className="modal-overlay">
+              <section className="issue-modal">
+                <div className="modal-header">
+                  <div>
+                    <h2>Nouveau signalement</h2>
+                    <p>Enregistrer un problème urbain sur la blockchain</p>
+                  </div>
+                  <button
+                    className="icon-button"
+                    onClick={() => setShowCreateForm(false)}
+                    aria-label="Fermer le formulaire"
+                    type="button"
+                  >
+                    <X size={20} />
+                  </button>
+                </div>
+
+                {createError && (
+                  <div className="wallet-error">
+                    <AlertTriangle size={17} />
+                    <span>{createError}</span>
+                  </div>
+                )}
+
+                <form onSubmit={handleCreateIssue} className="issue-form">
+                  <label>
+                    Catégorie
+                    <select
+                      value={newIssue.issueType}
+                      onChange={(event) => setNewIssue({ ...newIssue, issueType: event.target.value })}
+                    >
+                      <option>Voirie</option>
+                      <option>Éclairage public</option>
+                      <option>Collecte des déchets</option>
+                      <option>Réseau d'eau</option>
+                      <option>Assainissement</option>
+                      <option>Espaces verts</option>
+                      <option>Autre</option>
+                    </select>
+                  </label>
+
+                  <label>
+                    Localisation
+                    <input
+                      type="text"
+                      required
+                      placeholder="Ex. : Avenue Mohammed V"
+                      value={newIssue.location}
+                      onChange={(event) => setNewIssue({ ...newIssue, location: event.target.value })}
+                    />
+                  </label>
+
+                  <label>
+                    Description
+                    <textarea
+                      required
+                      rows={4}
+                      placeholder="Décrivez le problème constaté..."
+                      value={newIssue.description}
+                      onChange={(event) => setNewIssue({ ...newIssue, description: event.target.value })}
+                    />
+                  </label>
+
+                  <div className="form-row">
+                    <label>
+                      Date du signalement
+                      <input
+                        type="date"
+                        required
+                        value={newIssue.reportDate}
+                        onChange={(event) => setNewIssue({ ...newIssue, reportDate: event.target.value })}
+                      />
+                    </label>
+
+                    <label>
+                      Priorité
+                      <select
+                        value={newIssue.priority}
+                        onChange={(event) => setNewIssue({ ...newIssue, priority: event.target.value })}
+                      >
+                        <option>Faible</option>
+                        <option>Moyenne</option>
+                        <option>Élevée</option>
+                        <option>Urgente</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <label>
+                    Nom ou pseudonyme du déclarant
+                    <input
+                      type="text"
+                      required
+                      value={newIssue.reportedBy}
+                      onChange={(event) => setNewIssue({ ...newIssue, reportedBy: event.target.value })}
+                    />
+                  </label>
+
+                  <p className="form-notice">
+                    La transaction sera signée avec MetaMask. Utilisez des données fictives pour cette démonstration.
+                  </p>
+
+                  <div className="modal-actions">
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      onClick={() => setShowCreateForm(false)}
+                      disabled={creatingIssue}
+                    >
+                      Annuler
+                    </button>
+                    <button
+                      type="submit"
+                      className="primary-button"
+                      disabled={creatingIssue}
+                    >
+                      {creatingIssue ? "Enregistrement..." : "Enregistrer sur la blockchain"}
+                    </button>
+                  </div>
+                </form>
+              </section>
+            </div>
+          )}
+
+          <footer className="page-footer">
+            <span>UrbanChain © 2026 · Plateforme de gestion urbaine décentralisée</span>
+            <span>Propulsé par Ethereum & Hardhat</span>
+          </footer>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+export default App;
+
+=================== frontend/src/main.tsx ===================
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import './index.css'
+import App from './App.tsx'
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+)
+
+=================== frontend/package.json ===================
+{
+  "name": "frontend",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "lint": "eslint .",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "ethers": "^6.17.0",
+    "lucide-react": "^1.77.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.6"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.19.2",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "eslint": "^10.14.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.7",
+    "globals": "^17.13.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.72.1",
+    "vite": "^8.3.6"
+  }
+}

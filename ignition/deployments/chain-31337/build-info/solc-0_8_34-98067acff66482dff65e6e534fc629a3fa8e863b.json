@@ -1,0 +1,49 @@
+{
+  "_format": "hh3-sol-build-info-1",
+  "id": "solc-0_8_34-98067acff66482dff65e6e534fc629a3fa8e863b",
+  "solcVersion": "0.8.34",
+  "solcLongVersion": "0.8.34+commit.80d5c536",
+  "compilerType": "solc",
+  "toolVersions": {
+    "hardhat": "3.22.0"
+  },
+  "userSourceNameMap": {
+    "contracts/UrbanIssueRegistry.sol": "project/contracts/UrbanIssueRegistry.sol"
+  },
+  "input": {
+    "language": "Solidity",
+    "settings": {
+      "evmVersion": "osaka",
+      "optimizer": {
+        "enabled": true,
+        "runs": 200
+      },
+      "outputSelection": {
+        "*": {
+          "": [
+            "ast"
+          ],
+          "*": [
+            "abi",
+            "evm.bytecode.linkReferences",
+            "evm.bytecode.object",
+            "evm.bytecode.opcodes",
+            "evm.bytecode.sourceMap",
+            "evm.deployedBytecode.immutableReferences",
+            "evm.deployedBytecode.linkReferences",
+            "evm.deployedBytecode.object",
+            "evm.deployedBytecode.opcodes",
+            "evm.deployedBytecode.sourceMap",
+            "evm.methodIdentifiers"
+          ]
+        }
+      },
+      "remappings": []
+    },
+    "sources": {
+      "project/contracts/UrbanIssueRegistry.sol": {
+        "content": "// SPDX-License-Identifier: MIT\npragma solidity ^0.8.34;\n\ncontract UrbanIssueRegistry {\n\n    address public immutable municipality;\n\n    enum Status {\n        Reported,\n        Assigned,\n        InProgress,\n        Resolved,\n        Closed\n    }\n\n    struct Issue {\n        string issueId;\n        string issueType;\n        string location;\n        string description;\n        string reportDate;\n        string priority;\n        string reportedBy;\n        string assignedTo;\n        Status status;\n        address creator;\n        bool exists;\n    }\n\n    struct HistoryEntry {\n        string action;\n        string comment;\n        string assignedTeam;\n        Status status;\n        uint256 timestamp;\n        address actor;\n    }\n\n    mapping(string => Issue) private issues;\n    mapping(string => HistoryEntry[]) private issueHistory;\n\n    string[] private issueIds;\n\n    event IssueCreated(\n        string issueId,\n        address indexed creator,\n        uint256 timestamp\n    );\n\n    event TeamAssigned(\n        string issueId,\n        string team,\n        address indexed actor\n    );\n\n    event StatusUpdated(\n        string issueId,\n        Status status,\n        address indexed actor\n    );\n\n    event HistoryRecorded(\n        string issueId,\n        string action,\n        address indexed actor,\n        uint256 timestamp\n    );\n\n    modifier onlyMunicipality() {\n        require(\n            msg.sender == municipality,\n            \"Only municipality can perform this action\"\n        );\n        _;\n    }\n\n    modifier issueExists(string memory _issueId) {\n        require(issues[_issueId].exists, \"Issue does not exist\");\n        _;\n    }\n\n    constructor() {\n        municipality = msg.sender;\n    }\n\n    function createIssue(\n        string memory _issueId,\n        string memory _issueType,\n        string memory _location,\n        string memory _description,\n        string memory _reportDate,\n        string memory _priority,\n        string memory _reportedBy\n    ) external {\n        require(bytes(_issueId).length > 0, \"Issue ID required\");\n        require(bytes(_issueType).length > 0, \"Issue type required\");\n        require(bytes(_location).length > 0, \"Location required\");\n        require(bytes(_description).length > 0, \"Description required\");\n        require(bytes(_reportDate).length > 0, \"Report date required\");\n        require(bytes(_priority).length > 0, \"Priority required\");\n        require(bytes(_reportedBy).length > 0, \"Reporter required\");\n\n        require(!issues[_issueId].exists, \"Issue ID already exists\");\n\n        issues[_issueId] = Issue({\n            issueId: _issueId,\n            issueType: _issueType,\n            location: _location,\n            description: _description,\n            reportDate: _reportDate,\n            priority: _priority,\n            reportedBy: _reportedBy,\n            assignedTo: \"\",\n            status: Status.Reported,\n            creator: msg.sender,\n            exists: true\n        });\n\n        issueIds.push(_issueId);\n\n        _recordHistory(\n            _issueId,\n            \"CREATED\",\n            \"Urban issue reported\",\n            \"\"\n        );\n\n        emit IssueCreated(_issueId, msg.sender, block.timestamp);\n    }\n\n    function getIssue(\n        string memory _issueId\n    )\n        external\n        view\n        issueExists(_issueId)\n        returns (Issue memory)\n    {\n        return issues[_issueId];\n    }\n\n    function assignTeam(\n        string memory _issueId,\n        string memory _team,\n        string memory _comment\n    )\n        external\n        onlyMunicipality\n        issueExists(_issueId)\n    {\n        require(bytes(_team).length > 0, \"Team name required\");\n\n        Issue storage issue = issues[_issueId];\n\n        require(\n            issue.status == Status.Reported,\n            \"Issue must be Reported\"\n        );\n\n        issue.assignedTo = _team;\n        issue.status = Status.Assigned;\n\n        _recordHistory(\n            _issueId,\n            \"TEAM_ASSIGNED\",\n            _comment,\n            _team\n        );\n\n        emit TeamAssigned(_issueId, _team, msg.sender);\n        emit StatusUpdated(_issueId, Status.Assigned, msg.sender);\n    }\n\n    function updateStatus(\n        string memory _issueId,\n        Status _newStatus,\n        string memory _comment\n    )\n        external\n        onlyMunicipality\n        issueExists(_issueId)\n    {\n        Issue storage issue = issues[_issueId];\n\n        require(\n            uint8(_newStatus) == uint8(issue.status) + 1,\n            \"Invalid status transition\"\n        );\n\n        issue.status = _newStatus;\n\n        _recordHistory(\n            _issueId,\n            \"STATUS_UPDATED\",\n            _comment,\n            issue.assignedTo\n        );\n\n        emit StatusUpdated(_issueId, _newStatus, msg.sender);\n    }\n\n    function getHistory(\n        string memory _issueId\n    )\n        external\n        view\n        issueExists(_issueId)\n        returns (HistoryEntry[] memory)\n    {\n        return issueHistory[_issueId];\n    }\n\n    function getIssueCount() external view returns (uint256) {\n        return issueIds.length;\n    }\n\n    function getIssueIdAt(\n        uint256 _index\n    ) external view returns (string memory) {\n        require(_index < issueIds.length, \"Index out of bounds\");\n        return issueIds[_index];\n    }\n\n    function _recordHistory(\n        string memory _issueId,\n        string memory _action,\n        string memory _comment,\n        string memory _team\n    ) internal {\n        Issue storage issue = issues[_issueId];\n\n        issueHistory[_issueId].push(\n            HistoryEntry({\n                action: _action,\n                comment: _comment,\n                assignedTeam: _team,\n                status: issue.status,\n                timestamp: block.timestamp,\n                actor: msg.sender\n            })\n        );\n\n        emit HistoryRecorded(\n            _issueId,\n            _action,\n            msg.sender,\n            block.timestamp\n        );\n    }\n}\n"
+      }
+    }
+  }
+}
