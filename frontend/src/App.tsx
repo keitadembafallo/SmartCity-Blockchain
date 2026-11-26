@@ -3,17 +3,14 @@ import {
   Activity,
   AlertTriangle,
   ArrowUpRight,
-  Bell,
   Building2,
   CheckCircle2,
-  ChevronDown,
   ClipboardList,
   Clock3,
   LayoutDashboard,
   MapPin,
   Menu,
   Plus,
-  Settings,
   ShieldCheck,
   Users,
   Wallet,
@@ -252,8 +249,6 @@ function App() {
   const navigation = [
     { label: "Tableau de bord", icon: LayoutDashboard },
     { label: "Signalements", icon: ClipboardList },
-    { label: "Équipes d'intervention", icon: Users },
-    { label: "Carte urbaine", icon: MapPin },
     { label: "Import Excel", icon: ClipboardList },
   ];
 
@@ -277,17 +272,6 @@ function App() {
           </button>
         </div>
 
-        <div className="municipality-card">
-          <div className="municipality-icon">
-            <Building2 size={18} />
-          </div>
-          <div>
-            <strong>Administration</strong>
-            <span>Gestion municipale</span>
-          </div>
-          <ChevronDown size={16} />
-        </div>
-
         <p className="nav-heading">MENU PRINCIPAL</p>
         <nav className="navigation">
           {navigation.map(({ label, icon: Icon }) => (
@@ -308,17 +292,6 @@ function App() {
           ))}
         </nav>
 
-        <p className="nav-heading tools-heading">CONFIGURATION</p>
-        <nav className="navigation">
-          <button
-            className={`nav-item ${activePage === "Paramètres" ? "active" : ""}`}
-            onClick={() => setActivePage("Paramètres")}
-          >
-            <Settings size={19} />
-            <span>Paramètres</span>
-          </button>
-        </nav>
-
         <div className="sidebar-bottom">
           <div className="blockchain-status">
             <span className="status-dot" />
@@ -326,10 +299,6 @@ function App() {
               <strong>Réseau Blockchain</strong>
               <span>Hardhat Local · Chain 31337</span>
             </div>
-          </div>
-          <div className="sidebar-footer">
-            <ShieldCheck size={16} />
-            <span>Données sécurisées par Blockchain</span>
           </div>
         </div>
       </aside>
@@ -359,12 +328,6 @@ function App() {
           </div>
 
           <div className="topbar-actions">
-            <button className="icon-button notification-button" aria-label="Notifications">
-              <Bell size={19} />
-              <span />
-            </button>
-
-            <div className="topbar-divider" />
 
             <button
               className={`wallet-button ${account ? "wallet-connected" : ""}`}
@@ -386,10 +349,6 @@ function App() {
         <div className="page-content">
           <section className="welcome-section">
             <div>
-              <div className="date-label">
-                <span className="date-dot" />
-                DIMANCHE 22 NOVEMBRE 2026
-              </div>
               <h1>{activePage}</h1>
               <p>
                 Bienvenue sur votre espace de gestion des services urbains.
@@ -710,11 +669,6 @@ function App() {
           )}
 
           {activePage === "Import Excel" && <ImportIssues onDone={refreshIssues} />}
-          {activePage !== "Tableau de bord" && activePage !== "Signalements" && activePage !== "Import Excel" && (
-            <section className="panel">
-              <p className="empty-state">Cette page sera disponible prochainement.</p>
-            </section>
-          )}
 
           {showCreateForm && (
             <div className="modal-overlay">
@@ -927,11 +881,6 @@ function App() {
               </section>
             </div>
           )}
-
-          <footer className="page-footer">
-            <span>UrbanChain © 2026 · Plateforme de gestion urbaine décentralisée</span>
-            <span>Propulsé par Ethereum & Hardhat</span>
-          </footer>
         </div>
       </main>
     </div>
