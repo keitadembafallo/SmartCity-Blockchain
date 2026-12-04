@@ -69,4 +69,3 @@ Les colonnes assignedTo et status sont lues mais ignorées : tout signalement im
 - Frontend : `frontend/`
 - Excel de test : `urban_issues.xlsx`
 - Captures d'écran : `screenshots/`
-- Vidéo de démonstration : à compléter
