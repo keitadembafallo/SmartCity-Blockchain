@@ -11,7 +11,6 @@ import {
   MapPin,
   Menu,
   Plus,
-  ShieldCheck,
   Users,
   Wallet,
   X,
@@ -588,22 +587,6 @@ function App() {
                         </div>
                       );
                     })}
-                  </div>
-                </article>
-
-                <article className="blockchain-panel">
-                  <div className="blockchain-panel-icon">
-                    <ShieldCheck size={23} />
-                  </div>
-                  <span className="blockchain-eyebrow">TRANSPARENCE & SÉCURITÉ</span>
-                  <h3>Vos opérations sont traçables.</h3>
-                  <p>
-                    Chaque signalement et chaque changement de statut sont
-                    enregistrés dans l'historique de la blockchain.
-                  </p>
-                  <div className="blockchain-tag">
-                    <span className="status-dot" />
-                    Réseau local opérationnel
                   </div>
                 </article>
               </section>
